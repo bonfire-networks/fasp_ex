@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: LGPL-3.0-only
+
+defmodule Fasp.Capabilities do
+  @moduledoc """
+  Activation of the capabilities of a FASP, from the fediverse server side.
+
+  A change is stored through the `Fasp.Adapter` only after the FASP answered 204. The enabled capabilities of a `Fasp.Peer` are a list of `%{"id" => id, "version" => version}`, as in the provider info.
+  """
+
+  alias Fasp.{Adapter, Client, Peer}
+
+  @doc """
+  Sends `POST /capabilities/<id>/<version>/activation` and stores the capability on the peer after 204.
+
+  Returns `{:ok, peer}`, `{:error, :unknown_capability}` for 404, `{:error, {:unexpected_status, status}}`, or a `Fasp.Client.request/4` error. Nothing is stored on an error.
+  """
+  def activate(%Peer{} = peer, id, version) do
+    capability = %{"id" => id, "version" => version}
+
+    with :ok <- send_activation(peer, :post, id, version) do
+      Adapter.impl().update_peer(peer, %{
+        capabilities: Enum.uniq(peer.capabilities ++ [capability])
+      })
+    end
+  end
+
+  @doc """
+  Sends `DELETE /capabilities/<id>/<version>/activation` and removes the capability from the peer after 204. Same results as `activate/3`.
+  """
+  def deactivate(%Peer{} = peer, id, version) do
+    capability = %{"id" => id, "version" => version}
+
+    with :ok <- send_activation(peer, :delete, id, version) do
+      Adapter.impl().update_peer(peer, %{capabilities: List.delete(peer.capabilities, capability)})
+    end
+  end
+
+  defp send_activation(peer, method, id, version) do
+    path = "/capabilities/#{segment(id)}/#{segment(version)}/activation"
+
+    case Client.request(peer, method, path, nil) do
+      {:ok, %{status: 204}} -> :ok
+      {:ok, %{status: 404}} -> {:error, :unknown_capability}
+      {:ok, %{status: status}} -> {:error, {:unexpected_status, status}}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp segment(value), do: URI.encode(value, &URI.char_unreserved?/1)
+end
