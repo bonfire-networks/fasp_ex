@@ -41,14 +41,14 @@ defmodule Fasp.Plug.VerifySignatureTest do
 
   describe "a valid request" do
     test "assigns the peer found by keyid", %{peer: peer, peer_key: key} do
-      conn = Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1") |> run()
+      conn = Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run()
 
       refute conn.halted
       assert conn.assigns.fasp_peer == peer
     end
 
     test "a GET without body is accepted (digest of the empty body)", %{peer: peer, peer_key: key} do
-      conn = Fasp.SignedRequest.conn(:get, @url, "", key, "srv-1") |> run()
+      conn = Fasp.TestSignedRequest.conn(:get, @url, "", key, "srv-1") |> run()
       assert conn.assigns.fasp_peer == peer
     end
 
@@ -57,7 +57,7 @@ defmodule Fasp.Plug.VerifySignatureTest do
       peer_key: key
     } do
       conn =
-        Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1",
+        Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1",
           conn_url: "http://10.0.0.7:4000/fasp/provider/provider_info"
         )
         |> run()
@@ -67,16 +67,16 @@ defmodule Fasp.Plug.VerifySignatureTest do
 
     test "the query is part of the target uri", %{peer: peer, peer_key: key} do
       url = @url <> "?a=1"
-      assert Fasp.SignedRequest.conn(:get, url, "", key, "srv-1") |> run() |> Map.get(:assigns) |> Map.get(:fasp_peer) == peer
+      assert Fasp.TestSignedRequest.conn(:get, url, "", key, "srv-1") |> run() |> Map.get(:assigns) |> Map.get(:fasp_peer) == peer
 
-      Fasp.SignedRequest.conn(:get, url, "", key, "srv-1", signed_url: @url)
+      Fasp.TestSignedRequest.conn(:get, url, "", key, "srv-1", signed_url: @url)
       |> run()
       |> assert_unauthorized()
     end
 
     test "created 200 seconds ago is accepted", %{peer: peer, peer_key: key} do
       conn =
-        Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) - 200)
+        Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) - 200)
         |> run()
 
       assert conn.assigns.fasp_peer == peer
@@ -87,7 +87,7 @@ defmodule Fasp.Plug.VerifySignatureTest do
       peer_key: key
     } do
       conn =
-        Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1")
+        Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1")
         |> Plug.Parsers.call(
           Plug.Parsers.init(
             parsers: [:json],
@@ -103,21 +103,21 @@ defmodule Fasp.Plug.VerifySignatureTest do
 
   describe "a request that fails" do
     test "without content-digest", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", digest: false) |> run() |> assert_unauthorized()
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", digest: false) |> run() |> assert_unauthorized()
     end
 
     test "with a content-digest that does not match the body", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", digest: "sha-256=:AAAA:")
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", digest: "sha-256=:AAAA:")
       |> run()
       |> assert_unauthorized()
     end
 
     test "without signature headers", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", sign: false) |> run() |> assert_unauthorized()
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", sign: false) |> run() |> assert_unauthorized()
     end
 
     test "when the body was consumed without caching it", %{peer_key: key} do
-      conn = Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1")
+      conn = Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1")
       {:ok, _body, conn} = read_body(conn)
       conn |> run() |> assert_unauthorized()
     end
@@ -126,53 +126,53 @@ defmodule Fasp.Plug.VerifySignatureTest do
       test "when the signature does not cover #{missing}", %{peer_key: key} do
         components = ["@method", "@target-uri", "content-digest"] -- [unquote(missing)]
 
-        Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", components: components)
+        Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", components: components)
         |> run()
         |> assert_unauthorized()
       end
     end
 
     test "when created is older than 300 seconds", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) - 301)
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) - 301)
       |> run()
       |> assert_unauthorized()
     end
 
     test "when created is more than 300 seconds ahead", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) + 301)
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", created: System.os_time(:second) + 301)
       |> run()
       |> assert_unauthorized()
     end
 
     test "for an unknown keyid", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "nobody") |> run() |> assert_unauthorized()
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "nobody") |> run() |> assert_unauthorized()
     end
 
     for state <- [:pending_manual, :revoked] do
       test "for a #{state} peer", %{peer: peer, peer_key: key} do
         {:ok, _} = TestAdapter.update_peer(peer, %{state: unquote(state)})
-        Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1") |> run() |> assert_unauthorized()
+        Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run() |> assert_unauthorized()
       end
     end
 
     test "for a peer of the other role", %{peer: peer, peer_key: key} do
-      {:ok, _} = TestAdapter.update_peer(peer, %{role: :server})
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1") |> run() |> assert_unauthorized()
-      assert Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1") |> run(role: :server) |> Map.get(:assigns) |> Map.get(:fasp_peer)
+      {:ok, _} = TestAdapter.update_peer(peer, %{role: :client})
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run() |> assert_unauthorized()
+      assert Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run(role: :client) |> Map.get(:assigns) |> Map.get(:fasp_peer)
     end
 
     test "when signed by another key" do
-      Fasp.SignedRequest.conn(:post, @url, @body, Keys.generate(), "srv-1") |> run() |> assert_unauthorized()
+      Fasp.TestSignedRequest.conn(:post, @url, @body, Keys.generate(), "srv-1") |> run() |> assert_unauthorized()
     end
 
     test "when the method differs from the signed one", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", signed_method: :delete)
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", signed_method: :delete)
       |> run()
       |> assert_unauthorized()
     end
 
     test "when the path differs from the signed one", %{peer_key: key} do
-      Fasp.SignedRequest.conn(:post, @url, @body, key, "srv-1", signed_url: @url <> "x") |> run() |> assert_unauthorized()
+      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1", signed_url: @url <> "x") |> run() |> assert_unauthorized()
     end
   end
 

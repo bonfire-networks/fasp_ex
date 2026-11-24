@@ -2,7 +2,7 @@
 
 defmodule Fasp.InProcess do
   @moduledoc """
-  Connects `Fasp.Client` and friends to `Fasp.TestHost` without a network: `Tesla.Mock` answers every request by running the host plug in the calling process, as the instance whose host the URL names (`Fasp.TestAdapter.as/2`).
+  Connects `Fasp.SignedRequest` and the `Fasp.Client.*` modules to `Fasp.TestHost` without a network: `Tesla.Mock` answers every request by running the host plug in the calling process, as the instance whose host the URL names (`Fasp.TestAdapter.as/2`).
   """
 
   alias Fasp.TestAdapter

@@ -2,7 +2,7 @@
 
 defmodule Fasp.Provider.HostMeta do
   @moduledoc """
-  Serves `host-meta.json` for the provider role: a `https://fasp.dev/ns#baseUrl` link to `base_url(:provider)`, and a `https://fasp.dev/ns#manualRegistration` link when `registration_policy(%{})` is `{:manual, url}`.
+  Provider role: serves `host-meta.json`: a `https://fasp.dev/ns#baseUrl` link to `base_url(:provider)`, and a `https://fasp.dev/ns#manualRegistration` link when `registration_policy(%{}, conn)` (with the conn of the host-meta request) is `{:manual, url}`.
 
   The file lives at the root of the host, not under the base URL, so a host application mounts this plug on its own:
 
@@ -24,7 +24,7 @@ defmodule Fasp.Provider.HostMeta do
 
     links =
       [%{"rel" => "https://fasp.dev/ns#baseUrl", "href" => adapter.base_url(:provider)}] ++
-        case adapter.registration_policy(%{}) do
+        case adapter.registration_policy(%{}, conn) do
           {:manual, url} -> [%{"rel" => "https://fasp.dev/ns#manualRegistration", "href" => url}]
           _ -> []
         end

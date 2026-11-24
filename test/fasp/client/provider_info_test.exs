@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.ProviderInfoTest do
+defmodule Fasp.Client.ProviderInfoTest do
   use ExUnit.Case, async: true
 
   import Fasp.SignedResponse
-  alias Fasp.{Keys, Peer, ProviderInfo}
+  alias Fasp.{Keys, Peer}
+  alias Fasp.Client.ProviderInfo
 
   setup do
     {:ed_pri, :ed25519, fasp_pub, _} = fasp_key = Keys.generate()
 
     peer = %Peer{
-      role: :server,
+      role: :client,
       base_url: "https://fasp.example.com/fasp",
       local_id: "our-faspid",
       remote_id: "srv-1",

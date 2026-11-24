@@ -2,13 +2,13 @@
 
 defmodule Fasp.Provider.Router do
   @moduledoc """
-  The FASP provider API under the base URL of the provider role (`Fasp.Adapter.base_url(:provider)`).
+  Provider role: the FASP provider API under the base URL of the provider role (`Fasp.Adapter.base_url(:provider)`).
 
   Routes, relative to where the router is mounted:
-  - `POST /registration`: unauthenticated; `201 {serverId, publicKey}`, `403 {manualRegistration}`, `404` when closed, `422` `application/problem+json` for invalid params (see `Fasp.Provider.Registration.create/1`)
+  - `POST /registration`: unauthenticated; `201 {serverId, publicKey}`, `403 {manualRegistration}`, `404` when closed, `422` `application/problem+json` for invalid params (see `Fasp.Provider.Registration.create/2`)
   - `DELETE /registration`: marks the peer `:revoked`, `204`
   - `GET /provider_info`: the map of `Fasp.Adapter.provider_info/0`
-  - `POST` and `DELETE /capabilities/:id/:version/activation`: stores the change on the peer and answers `204`, or `404` when the capability is not in the provider info
+  - `POST` and `DELETE /capabilities/:id/:major/activation`: the path names the major version of an offered capability; stores the change on the peer and answers `204`, or `404` when the capability is not in the provider info
 
   Every route except `POST /registration` is authenticated with `Fasp.Plug.VerifySignature` (`role: :provider`) and its response signed with `Fasp.Plug.SignResponse`.
 
@@ -36,7 +36,7 @@ defmodule Fasp.Provider.Router do
   plug :dispatch
 
   post "/registration" do
-    case Registration.create(conn.body_params) do
+    case Registration.create(conn.body_params, conn) do
       {:ok, info} ->
         json(conn, 201, info)
 
@@ -93,18 +93,23 @@ defmodule Fasp.Provider.Router do
     if conn.halted, do: conn, else: conn |> SignResponse.call([]) |> fun.()
   end
 
-  defp change_capability(conn, id, version, change) do
-    capability = %{"id" => id, "version" => version}
+  # the path names the major version of an offered capability ("1" for "1.4"); the peer keeps the offered version
+  defp change_capability(conn, id, major, change) do
     offered = Map.get(Adapter.impl().provider_info(), "capabilities", [])
 
-    if capability in Enum.map(offered, &Map.take(&1, ["id", "version"])) do
-      peer = conn.assigns.fasp_peer
-      {:ok, _} = Adapter.impl().update_peer(peer, %{capabilities: change.(peer.capabilities, capability)})
-      send_resp(conn, 204, "")
-    else
-      send_resp(conn, 404, "")
+    case Enum.find(offered, &(&1["id"] == id and major_of(&1["version"]) == major)) do
+      nil ->
+        send_resp(conn, 404, "")
+
+      found ->
+        capability = Map.take(found, ["id", "version"])
+        peer = conn.assigns.fasp_peer
+        {:ok, _} = Adapter.impl().update_peer(peer, %{capabilities: change.(peer.capabilities, capability)})
+        send_resp(conn, 204, "")
     end
   end
+
+  defp major_of(version), do: version |> to_string() |> String.split(".") |> hd()
 
   defp json(conn, status, body) do
     conn

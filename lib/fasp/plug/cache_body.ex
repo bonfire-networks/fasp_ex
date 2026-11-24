@@ -2,7 +2,7 @@
 
 defmodule Fasp.Plug.CacheBody do
   @moduledoc """
-  A `Plug.Parsers` `:body_reader` that keeps the raw request body in `conn.assigns.fasp_raw_body`, because `Fasp.Plug.VerifySignature` checks the `content-digest` against the exact bytes received.
+  Both roles: a `Plug.Parsers` `:body_reader` that keeps the raw request body in `conn.assigns.fasp_raw_body`, because `Fasp.Plug.VerifySignature` checks the `content-digest` against the exact bytes received.
 
       plug Plug.Parsers,
         parsers: [:json],

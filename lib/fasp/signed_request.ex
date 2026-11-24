@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.Client do
+defmodule Fasp.SignedRequest do
   @moduledoc """
-  Signed requests to a peer, with verification of the signed response.
+  Signed requests to a peer, with verification of the signed response. Client role: the `Fasp.Client.*` modules call it.
 
   Requests carry `content-digest` and an RFC 9421 signature over `@method`, `@target-uri` and `content-digest`, with `keyid` set to the id the peer assigned to us (`remote_id` of the `Fasp.Peer`). Responses must be signed over `@status` and `content-digest` with the public key of the peer, with `created` within 300 seconds of now. The response `keyid` is never required.
   """

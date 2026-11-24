@@ -13,6 +13,7 @@ defmodule Fasp.HTTP do
   The client adds no body encoding or decoding: bodies stay raw, because digests and signatures cover the exact bytes.
   """
 
+  @doc "The Tesla client for outgoing requests (client role: FASP calls; provider role: none)."
   def client do
     Tesla.client(
       Application.get_env(:fasp_ex, :tesla_middleware, []),

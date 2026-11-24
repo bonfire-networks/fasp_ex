@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.HostMetaTest do
+defmodule Fasp.Client.HostMetaTest do
   use ExUnit.Case, async: true
 
-  alias Fasp.HostMeta
+  alias Fasp.Client.HostMeta
 
   @url "https://fasp.example.com/.well-known/host-meta.json"
 

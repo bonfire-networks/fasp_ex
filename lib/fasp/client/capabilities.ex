@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.Capabilities do
+defmodule Fasp.Client.Capabilities do
   @moduledoc """
-  Activation of the capabilities of a FASP, from the fediverse server side.
+  Client role: activation of the capabilities of a FASP.
 
   A change is stored through the `Fasp.Adapter` only after the FASP answered 204. The enabled capabilities of a `Fasp.Peer` are a list of `%{"id" => id, "version" => version}`, as in the provider info.
   """
 
-  alias Fasp.{Adapter, Client, Peer}
+  alias Fasp.{Adapter, Peer, SignedRequest}
 
   @doc """
-  Sends `POST /capabilities/<id>/<version>/activation` and stores the capability on the peer after 204.
+  Sends `POST /capabilities/<id>/<major version>/activation` (`"1.4"` is sent as `1`) and stores the capability on the peer after 204.
 
-  Returns `{:ok, peer}`, `{:error, :unknown_capability}` for 404, `{:error, {:unexpected_status, status}}`, or a `Fasp.Client.request/4` error. Nothing is stored on an error.
+  Returns `{:ok, peer}`, `{:error, :unknown_capability}` for 404, `{:error, {:unexpected_status, status}}`, or a `Fasp.SignedRequest.request/4` error. Nothing is stored on an error.
   """
   def activate(%Peer{} = peer, id, version) do
     capability = %{"id" => id, "version" => version}
@@ -36,15 +36,18 @@ defmodule Fasp.Capabilities do
   end
 
   defp send_activation(peer, method, id, version) do
-    path = "/capabilities/#{segment(id)}/#{segment(version)}/activation"
+    path = "/capabilities/#{segment(id)}/#{segment(major(version))}/activation"
 
-    case Client.request(peer, method, path, nil) do
+    case SignedRequest.request(peer, method, path, nil) do
       {:ok, %{status: 204}} -> :ok
       {:ok, %{status: 404}} -> {:error, :unknown_capability}
       {:ok, %{status: status}} -> {:error, {:unexpected_status, status}}
       {:error, _} = error -> error
     end
   end
+
+  # the path names the major version ("1.4" is 1), as the spec examples and fasp_ruby do
+  defp major(version), do: version |> String.split(".") |> hd()
 
   defp segment(value), do: URI.encode(value, &URI.char_unreserved?/1)
 end

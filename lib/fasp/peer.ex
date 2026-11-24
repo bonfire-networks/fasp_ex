@@ -4,7 +4,7 @@ defmodule Fasp.Peer do
   @moduledoc """
   One registration between this instance and a remote party.
 
-  - `role`: our role in the relationship, `:server` (we are the fediverse server, the peer is a FASP) or `:provider` (we are the FASP, the peer is a fediverse server)
+  - `role`: our role in the relationship, `:client` (we use a FASP, the peer is the FASP) or `:provider` (we are the FASP, the peer is our client)
   - `base_url`: the base URL of the peer; may contain a path
   - `local_id`: the identifier we generated for the peer; the peer signs its requests with it as `keyid`
   - `remote_id`: the identifier the peer generated for us; we sign our requests with it as `keyid`

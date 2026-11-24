@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.CapabilitiesTest do
+defmodule Fasp.Client.CapabilitiesTest do
   # the adapter is one named process
   use ExUnit.Case, async: false
 
   import Fasp.SignedResponse
-  alias Fasp.{Capabilities, Keys, Peer, TestAdapter}
+  alias Fasp.{Keys, Peer, TestAdapter}
+  alias Fasp.Client.Capabilities
 
   @callback_cap %{"id" => "callback", "version" => "1"}
   @url "https://fasp.example.com/fasp/capabilities/callback/1/activation"
@@ -16,7 +17,7 @@ defmodule Fasp.CapabilitiesTest do
 
     {:ok, peer} =
       TestAdapter.insert_peer(%Peer{
-        role: :server,
+        role: :client,
         base_url: "https://fasp.example.com/fasp",
         local_id: "our-faspid",
         remote_id: "srv-1",
@@ -45,6 +46,28 @@ defmodule Fasp.CapabilitiesTest do
     assert env.method == :post
     assert Tesla.get_header(env, "signature-input") =~ ~s(keyid="srv-1")
     assert [%Peer{capabilities: [@callback_cap]}] = TestAdapter.peers()
+  end
+
+  test "the path carries the major version only, the peer keeps the full one", %{
+    peer: peer,
+    fasp_key: fasp_key
+  } do
+    test = self()
+
+    Tesla.Mock.mock(fn env ->
+      send(test, {:url, env.url})
+      signed_response(204, "", fasp_key)
+    end)
+
+    full = %{"id" => "callback", "version" => "1.4"}
+
+    assert {:ok, %Peer{capabilities: [^full]}} = Capabilities.activate(peer, "callback", "1.4")
+    assert_received {:url, @url}
+
+    assert {:ok, %Peer{capabilities: []}} =
+             Capabilities.deactivate(%{peer | capabilities: [full]}, "callback", "1.4")
+
+    assert_received {:url, @url}
   end
 
   test "activating the same capability twice stores it once", %{peer: peer, fasp_key: fasp_key} do

@@ -4,7 +4,8 @@ defmodule Fasp.Provider.RouterTest do
   # the adapter is one named process
   use ExUnit.Case, async: false
 
-  alias Fasp.{Capabilities, HostMeta, Keys, Peer, ProviderInfo, Registration, TestAdapter}
+  alias Fasp.{Keys, Peer, TestAdapter}
+  alias Fasp.Client.{Capabilities, HostMeta, ProviderInfo, Registration}
 
   @provider :provider
   @callback_capability %{"id" => "callback", "version" => "1.0"}
@@ -40,7 +41,7 @@ defmodule Fasp.Provider.RouterTest do
   defp registration_body(overrides \\ %{}) do
     Map.merge(
       %{
-        "baseUrl" => "https://fedi.example.com/fasp/server",
+        "baseUrl" => "https://fedi.example.com/fasp/client",
         "faspId" => "client-side-id",
         "publicKey" => Keys.encode_public_key(Keys.generate())
       },
@@ -72,6 +73,19 @@ defmodule Fasp.Provider.RouterTest do
                HostMeta.fetch("provider.example.com")
     end
 
+    test "the policy is asked with empty params and the conn of the host-meta request" do
+      test = self()
+
+      TestAdapter.put(@provider, :registration_policy, fn params, conn ->
+        send(test, {:policy_args, params, conn})
+        :open
+      end)
+
+      assert raw(:get, "/.well-known/host-meta.json").status == 200
+
+      assert_received {:policy_args, %{}, %Plug.Conn{request_path: "/.well-known/host-meta.json"}}
+    end
+
     test "no manual link when registration is closed" do
       TestAdapter.put(@provider, :registration_policy, :closed)
       assert {:ok, %{manual_registration: nil}} = HostMeta.fetch("provider.example.com")
@@ -90,7 +104,7 @@ defmodule Fasp.Provider.RouterTest do
       assert peer.state == :registered
       assert peer.local_id == server_id
       assert peer.remote_id == "abc"
-      assert peer.base_url == "https://fedi.example.com/fasp/server"
+      assert peer.base_url == "https://fedi.example.com/fasp/client"
       assert Keys.encode_public_key(peer.private_key) == public_key
       assert match?({:ed_pub, :ed25519, _}, peer.remote_public_key)
     end
@@ -126,18 +140,21 @@ defmodule Fasp.Provider.RouterTest do
       assert {:error, :closed} = Registration.register("provider.example.com")
     end
 
-    test "the policy gets the decoded request params" do
+    test "the policy gets the decoded request params and the conn of the request" do
       test = self()
 
-      TestAdapter.put(@provider, :registration_policy, fn params ->
-        send(test, {:policy_params, params})
+      TestAdapter.put(@provider, :registration_policy, fn params, conn ->
+        send(test, {:policy_args, params, conn})
         :open
       end)
 
       body = registration_body(%{"baseUrl" => "https://other.example.org/fasp"})
-      assert raw(:post, "/fasp/provider/registration", body).status == 201
+      assert raw(:post, "/fasp/provider/registration", body, [{"x-probe", "1"}]).status == 201
 
-      assert_received {:policy_params, ^body}
+      assert_received {:policy_args, ^body, %Plug.Conn{} = conn}
+      assert conn.method == "POST"
+      assert conn.request_path == "/fasp/provider/registration"
+      assert Plug.Conn.get_req_header(conn, "x-probe") == ["1"]
       assert [%Peer{base_url: "https://other.example.org/fasp"}] = provider_peers()
     end
 
@@ -226,6 +243,23 @@ defmodule Fasp.Provider.RouterTest do
 
       assert {:ok, %Peer{capabilities: []}} = Capabilities.deactivate(active, "callback", "1.0")
       assert [%Peer{capabilities: []}] = provider_peers()
+    end
+
+    test "the path names the major version of an offered capability", %{peer: peer} do
+      {:ok, _} = Capabilities.activate(peer, "callback", "1.0")
+
+      # the same capability at the major version of its offered version "1.0", signed like the client does
+      assert {:ok, %{status: 204}} =
+               Fasp.SignedRequest.request(peer, :post, "/capabilities/callback/1/activation", nil)
+
+      # the full version is not a major version
+      assert {:ok, %{status: 404}} =
+               Fasp.SignedRequest.request(peer, :post, "/capabilities/callback/1.0/activation", nil)
+
+      assert {:ok, %{status: 404}} =
+               Fasp.SignedRequest.request(peer, :post, "/capabilities/callback/2/activation", nil)
+
+      assert [%Peer{capabilities: [@callback_capability]}] = provider_peers()
     end
 
     test "a capability that is not in the provider info: 404, nothing stored", %{peer: peer} do

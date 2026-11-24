@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.ClientTest do
+defmodule Fasp.SignedRequestTest do
   use ExUnit.Case, async: true
 
-  alias Fasp.{Client, Keys, Peer}
+  alias Fasp.{Keys, Peer, SignedRequest}
   import Fasp.SignedResponse
   alias HTTPSignatures.ContentDigest
 
@@ -13,7 +13,7 @@ defmodule Fasp.ClientTest do
     {:ed_pri, :ed25519, their_pub, _} = their_key
 
     peer = %Peer{
-      role: :server,
+      role: :client,
       base_url: "https://fasp.example.com/api",
       local_id: "our-faspid",
       remote_id: "assigned-server-id",
@@ -39,7 +39,7 @@ defmodule Fasp.ClientTest do
        %{peer: peer} do
     mock_capture(signed_response(200, "{}", Keys.generate()))
 
-    Client.request(peer, :post, "/capabilities/callback/1/activation", %{"a" => 1})
+    SignedRequest.request(peer, :post, "/capabilities/callback/1/activation", %{"a" => 1})
 
     assert_received {:request, env}
     assert env.method == :post
@@ -81,7 +81,7 @@ defmodule Fasp.ClientTest do
        %{peer: peer} do
     mock_capture(signed_response(200, "{}", Keys.generate()))
 
-    Client.request(peer, :get, "/provider_info?cursor=1", nil)
+    SignedRequest.request(peer, :get, "/provider_info?cursor=1", nil)
 
     assert_received {:request, env}
     assert env.url == "https://fasp.example.com/api/provider_info?cursor=1"
@@ -105,7 +105,7 @@ defmodule Fasp.ClientTest do
   test "a port other than the default is part of the signed authority", %{peer: peer} do
     mock_capture(signed_response(200, "{}", Keys.generate()))
 
-    Client.request(%{peer | base_url: "http://localhost:3000"}, :get, "/provider_info", nil)
+    SignedRequest.request(%{peer | base_url: "http://localhost:3000"}, :get, "/provider_info", nil)
 
     assert_received {:request, env}
     assert env.url == "http://localhost:3000/provider_info"
@@ -131,14 +131,14 @@ defmodule Fasp.ClientTest do
     Tesla.Mock.mock(fn _ -> signed_response(200, ~s({"capabilities":[]}), their_key) end)
 
     assert {:ok, %{status: 200, body: %{"capabilities" => []}}} =
-             Client.request(peer, :get, "/provider_info", nil)
+             SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a signed response with an empty body has a nil body", %{peer: peer, their_key: their_key} do
     Tesla.Mock.mock(fn _ -> signed_response(204, "", their_key) end)
 
     assert {:ok, %{status: 204, body: nil}} =
-             Client.request(peer, :delete, "/capabilities/callback/1/activation", nil)
+             SignedRequest.request(peer, :delete, "/capabilities/callback/1/activation", nil)
   end
 
   test "a body that does not match its content-digest is an error", %{
@@ -149,7 +149,7 @@ defmodule Fasp.ClientTest do
       %{signed_response(200, ~s({"ok":true}), their_key) | body: ~s({"ok":false})}
     end)
 
-    assert {:error, :invalid_digest} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_digest} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a body and digest both rewritten after signing is an error", %{
@@ -165,12 +165,12 @@ defmodule Fasp.ClientTest do
       }
     end)
 
-    assert {:error, :invalid_signature} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_signature} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signed with another key is an error", %{peer: peer} do
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", Keys.generate()) end)
-    assert {:error, :invalid_signature} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_signature} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response whose status was altered after signing is an error", %{
@@ -178,7 +178,7 @@ defmodule Fasp.ClientTest do
     their_key: their_key
   } do
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, signed_status: 404) end)
-    assert {:error, :invalid_signature} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_signature} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a signature that does not cover the status and the digest is an error", %{
@@ -186,17 +186,17 @@ defmodule Fasp.ClientTest do
     their_key: their_key
   } do
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, components: ["content-digest"]) end)
-    assert {:error, :invalid_signature} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_signature} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "an unsigned response is an error that carries the status", %{peer: peer} do
     Tesla.Mock.mock(fn _ -> %Tesla.Env{status: 200, body: "{}", headers: []} end)
-    assert {:error, {:unsigned_response, 200}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, {:unsigned_response, 200}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "an unsigned 401 is reported with its status", %{peer: peer} do
     Tesla.Mock.mock(fn _ -> %Tesla.Env{status: 401, body: "", headers: []} end)
-    assert {:error, {:unsigned_response, 401}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, {:unsigned_response, 401}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response with a digest but no signature is an error", %{peer: peer} do
@@ -204,18 +204,18 @@ defmodule Fasp.ClientTest do
       %Tesla.Env{status: 200, body: "{}", headers: [{"content-digest", ContentDigest.build("{}")}]}
     end)
 
-    assert {:error, {:unsigned_response, 200}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, {:unsigned_response, 200}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signed without keyid is accepted", %{peer: peer, their_key: their_key} do
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, keyid: nil) end)
-    assert {:ok, %{status: 200}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:ok, %{status: 200}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signed more than 300 seconds ago is an error", %{peer: peer, their_key: their_key} do
     stale = System.os_time(:second) - 301
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, created: stale) end)
-    assert {:error, :invalid_created} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_created} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signed more than 300 seconds in the future is an error", %{
@@ -224,7 +224,7 @@ defmodule Fasp.ClientTest do
   } do
     future = System.os_time(:second) + 301
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, created: future) end)
-    assert {:error, :invalid_created} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_created} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signed 200 seconds ago is accepted", %{peer: peer, their_key: their_key} do
@@ -232,21 +232,21 @@ defmodule Fasp.ClientTest do
       signed_response(200, "{}", their_key, created: System.os_time(:second) - 200)
     end)
 
-    assert {:ok, %{status: 200}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:ok, %{status: 200}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a response signature without created is an error", %{peer: peer, their_key: their_key} do
     Tesla.Mock.mock(fn _ -> signed_response(200, "{}", their_key, created: nil) end)
-    assert {:error, :invalid_created} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :invalid_created} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "429 with Retry-After gives the seconds to wait", %{peer: peer} do
     Tesla.Mock.mock(fn _ -> %Tesla.Env{status: 429, body: "", headers: [{"retry-after", "30"}]} end)
-    assert {:error, {:rate_limited, 30}} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, {:rate_limited, 30}} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 
   test "a transport error is passed on", %{peer: peer} do
     Tesla.Mock.mock(fn _ -> {:error, :econnrefused} end)
-    assert {:error, :econnrefused} = Client.request(peer, :get, "/provider_info", nil)
+    assert {:error, :econnrefused} = SignedRequest.request(peer, :get, "/provider_info", nil)
   end
 end

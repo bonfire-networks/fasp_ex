@@ -2,7 +2,7 @@
 
 defmodule Fasp.Provider.Registration do
   @moduledoc """
-  Registration of a fediverse server with us, as its FASP (`role: :provider`).
+  Provider role: registration of a client with us, as its FASP (`role: :provider`). `Fasp.Provider.Router` calls it for `POST /registration`.
   """
 
   alias Fasp.{Adapter, Keys, Peer}
@@ -10,16 +10,16 @@ defmodule Fasp.Provider.Registration do
   @doc """
   Handles the params of `POST /registration` (`baseUrl`, `faspId`, `publicKey`).
 
-  The policy of the adapter comes first and sees the raw params. Then:
+  The policy of the adapter comes first and sees the raw params and the `conn` of the request. Then:
   - `{:error, :closed}` when the policy is `:closed`
   - `{:invalid, errors}` when a param is invalid, `errors` being a list of `%{"detail" => _, "pointer" => _}`
   - `{:manual, url}` when the policy is `{:manual, url}` and the params are valid
   - `{:ok, %{"serverId" => id, "publicKey" => key}}` when the policy is `:open` and the params are valid; the peer is stored with a new keypair, `local_id` = `serverId` (the `keyid` the server signs with), `remote_id` = `faspId`
   """
-  def create(params) when is_map(params) do
+  def create(params, %Plug.Conn{} = conn) when is_map(params) do
     adapter = Adapter.impl()
 
-    with policy when policy != :closed <- adapter.registration_policy(params),
+    with policy when policy != :closed <- adapter.registration_policy(params, conn),
          {:ok, base_url, fasp_id, public_key} <- validate(params) do
       case policy do
         :open -> store(adapter, base_url, fasp_id, public_key)

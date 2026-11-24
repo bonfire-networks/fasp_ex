@@ -6,7 +6,7 @@ defmodule Fasp.TestAdapter do
 
   It holds the data of several instances. The instance a callback acts for is the one set in the process by `as/2` (`:default` otherwise), so one process can play both sides of a conversation. Peers are kept per instance, keyed by `local_id`.
 
-  The base URLs of `:default` are on `fedi.example.com`, those of any other instance `name` on `name.example.com`, with the paths `/fasp/server` and `/fasp/provider`. `put/3` sets the `:provider_info` or `:registration_policy` of an instance.
+  The base URLs of `:default` are on `fedi.example.com`, those of any other instance `name` on `name.example.com`, with the paths `/fasp/client` and `/fasp/provider`. `put/3` sets the `:provider_info` or `:registration_policy` of an instance.
   """
 
   @behaviour Fasp.Adapter
@@ -32,7 +32,7 @@ defmodule Fasp.TestAdapter do
   def host(:default), do: "fedi.example.com"
   def host(instance), do: "#{instance}.example.com"
 
-  @doc "Sets `:provider_info` (a map) or `:registration_policy` (the return value of the callback, or a function of the params returning it) for an instance."
+  @doc "Sets `:provider_info` (a map) or `:registration_policy` (the return value of the callback, or a function of the params and the conn returning it) for an instance."
   def put(instance, key, value) when key in [:provider_info, :registration_policy] do
     Agent.update(__MODULE__, &put_in(&1.settings[{instance, key}], value))
   end
@@ -66,16 +66,16 @@ defmodule Fasp.TestAdapter do
   end
 
   @impl true
-  def base_url(role) when role in [:server, :provider],
+  def base_url(role) when role in [:client, :provider],
     do: "https://#{host(instance())}/fasp/#{role}"
 
   @impl true
   def provider_info, do: setting(:provider_info, %{"name" => "Test", "privacyPolicy" => [], "capabilities" => []})
 
   @impl true
-  def registration_policy(params) do
+  def registration_policy(params, conn) do
     case setting(:registration_policy, :open) do
-      policy when is_function(policy, 1) -> policy.(params)
+      policy when is_function(policy, 2) -> policy.(params, conn)
       policy -> policy
     end
   end

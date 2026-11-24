@@ -2,13 +2,13 @@
 
 defmodule Fasp.Plug.VerifySignature do
   @moduledoc """
-  Authenticates an inbound FASP request.
+  Authenticates an inbound FASP request. Both roles: `role: :provider` is used by `Fasp.Provider.Router`, `role: :client` is for the callbacks a FASP makes under the client base URL.
 
   Checks, in this order: `content-digest` matches the raw body; the signature covers `@method`, `@target-uri` and `content-digest`; the `keyid` is the `local_id` of a `:registered` peer (`Fasp.Adapter.get_peer_by_local_id/1`) whose `role` is the `role:` option; the signature verifies with the `remote_public_key` of that peer; `created` is within 300 seconds of now.
 
   On success the peer is in `conn.assigns.fasp_peer`. Otherwise the plug answers 401 with no body and halts.
 
-  Options: `role:` (required), `:server` for endpoints a FASP calls on us, `:provider` for endpoints a fediverse server calls on us.
+  Options: `role:` (required), `:client` for endpoints a FASP calls on us, `:provider` for endpoints a client calls on us.
 
   `@target-uri` is built from the scheme and authority of `Fasp.Adapter.base_url(role)` plus the request path and query, never from the host of the connection, so a reverse proxy does not break it. The request path is the full path as the peer sees it, so the base URL must use the same path prefix as the mount point.
 
@@ -25,8 +25,8 @@ defmodule Fasp.Plug.VerifySignature do
   @impl true
   def init(opts) do
     case Keyword.fetch!(opts, :role) do
-      role when role in [:server, :provider] -> [role: role]
-      other -> raise ArgumentError, "expected `role:` to be :server or :provider, got: #{inspect(other)}"
+      role when role in [:client, :provider] -> [role: role]
+      other -> raise ArgumentError, "expected `role:` to be :client or :provider, got: #{inspect(other)}"
     end
   end
 

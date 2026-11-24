@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.SignedRequest do
+defmodule Fasp.TestSignedRequest do
   @moduledoc "Builds a `Plug.Conn` the way a peer signs a request: over `@method`, `@target-uri` and `content-digest`."
 
   alias HTTPSignatures.{ContentDigest, RFC9421}

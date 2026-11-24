@@ -2,7 +2,7 @@
 
 defmodule Fasp.Signature do
   @moduledoc """
-  The RFC 9421 pieces shared by the client and the plugs: the signature base values of a request, signing of requests and responses, and verification with the coverage and `created` checks.
+  The RFC 9421 pieces shared by the client role (`Fasp.SignedRequest`) and the plugs (both roles): the signature base values of a request, signing of requests and responses, and verification with the coverage and `created` checks.
 
   Requests are signed over `@method`, `@target-uri` and `content-digest`, responses over `@status` and `content-digest`. `created` has to be within 300 seconds of now.
   """
@@ -13,7 +13,10 @@ defmodule Fasp.Signature do
   @response_components ["@status", "content-digest"]
   @max_skew_seconds 300
 
+  @doc "The components a request signature has to cover: `@method`, `@target-uri`, `content-digest`."
   def request_components, do: @request_components
+
+  @doc "The components a response signature has to cover: `@status`, `content-digest`."
   def response_components, do: @response_components
 
   @doc "The component values `HTTPSignatures.RFC9421` builds the base of a request from: the sub-components `@target-uri` is rebuilt from, plus `@method` and `content-digest`."

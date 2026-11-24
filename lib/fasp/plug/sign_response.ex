@@ -2,7 +2,7 @@
 
 defmodule Fasp.Plug.SignResponse do
   @moduledoc """
-  Signs the response to an authenticated FASP request.
+  Signs the response to an authenticated FASP request. Both roles: the provider router uses it, and a client app uses it for the callbacks under its client base URL.
 
   Run it after `Fasp.Plug.VerifySignature`. When `conn.assigns.fasp_peer` is set, a `register_before_send` callback adds `content-digest` of the response body and a signature over `@status` and `content-digest`, made with the `private_key` of the peer, with `created` and `keyid` = the `remote_id` of the peer. Without a peer, such as the 401 for a failed authentication, the response stays unsigned.
   """

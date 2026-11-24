@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.HostMeta do
+defmodule Fasp.Client.HostMeta do
   @moduledoc """
-  Discovery of a FASP through its `/.well-known/host-meta.json` (RFC 6415, JSON form).
+  Client role: discovery of a FASP through its `/.well-known/host-meta.json` (RFC 6415, JSON form). The provider side is `Fasp.Provider.HostMeta`.
   """
 
   @base_url_rel "https://fasp.dev/ns#baseUrl"

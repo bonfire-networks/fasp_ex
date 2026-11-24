@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
-defmodule Fasp.RegistrationTest do
+defmodule Fasp.Client.RegistrationTest do
   # the adapter is one named process
   use ExUnit.Case, async: false
 
   import Fasp.SignedResponse
-  alias Fasp.{Keys, Peer, Registration, TestAdapter}
+  alias Fasp.{Keys, Peer, TestAdapter}
+  alias Fasp.Client.Registration
 
   @host_meta_url "https://fasp.example.com/.well-known/host-meta.json"
   @registration_url "https://fasp.example.com/fasp/registration"
@@ -53,12 +54,12 @@ defmodule Fasp.RegistrationTest do
 
       assert_received {:registration_request, env}
       payload = Jason.decode!(env.body)
-      assert payload["baseUrl"] == TestAdapter.base_url(:server)
+      assert payload["baseUrl"] == TestAdapter.base_url(:client)
       assert payload["faspId"] == peer.local_id
       assert payload["publicKey"] == Keys.encode_public_key(peer.private_key)
       assert Tesla.get_header(env, "content-type") == "application/json"
 
-      assert peer.role == :server
+      assert peer.role == :client
       assert peer.base_url == "https://fasp.example.com/fasp"
       assert peer.remote_id == "srv-1"
       assert peer.state == :registered
@@ -73,6 +74,26 @@ defmodule Fasp.RegistrationTest do
       assert_received {:registration_request, env}
       assert Tesla.get_header(env, "signature") == nil
       assert Tesla.get_header(env, "signature-input") == nil
+    end
+
+    test "sign: the function gets method, url, headers and body, and its headers are sent" do
+      mock_registration(json(404, %{}))
+      test = self()
+
+      sign = fn method, url, headers, body ->
+        send(test, {:sign_args, method, url, headers, body})
+        headers ++ [{"signature", "sig-value"}, {"date", "some date"}]
+      end
+
+      Registration.register("fasp.example.com", sign: sign)
+
+      assert_received {:registration_request, env}
+      assert_received {:sign_args, :post, @registration_url, headers, body}
+      assert body == env.body
+      assert {"content-type", "application/json"} in headers
+      assert Tesla.get_header(env, "signature") == "sig-value"
+      assert Tesla.get_header(env, "date") == "some date"
+      assert Tesla.get_header(env, "content-type") == "application/json"
     end
 
     test "201 with a key that does not decode is an invalid response and stores nothing" do
@@ -100,7 +121,7 @@ defmodule Fasp.RegistrationTest do
       assert [%Peer{} = pending] = TestAdapter.peers()
       assert pending.local_id == return_id
       assert pending.state == :pending_manual
-      assert pending.role == :server
+      assert pending.role == :client
       assert pending.base_url == "https://fasp.example.com/fasp"
       assert pending.remote_id == nil
       assert pending.remote_public_key == nil
@@ -190,6 +211,18 @@ defmodule Fasp.RegistrationTest do
       assert [^peer] = TestAdapter.peers()
     end
 
+    test "sign: signs the retry too" do
+      mock_registration(json(403, %{"manualRegistration" => "https://fasp.example.com/sign-up"}))
+      {:manual_required, _} = Registration.register("fasp.example.com")
+      assert_received {:registration_request, _first}
+      [pending] = TestAdapter.peers()
+
+      Registration.complete(pending, sign: fn :post, _url, headers, _body -> headers ++ [{"signature", "retry-sig"}] end)
+
+      assert_received {:registration_request, second}
+      assert Tesla.get_header(second, "signature") == "retry-sig"
+    end
+
     test "403 again keeps the peer pending and gives the URL" do
       mock_registration(json(403, %{"manualRegistration" => "https://fasp.example.com/sign-up"}))
       {:manual_required, _} = Registration.register("fasp.example.com")
@@ -207,7 +240,7 @@ defmodule Fasp.RegistrationTest do
       {:ed_pri, :ed25519, fasp_pub, _} = fasp_key
 
       peer = %Peer{
-        role: :server,
+        role: :client,
         base_url: "https://fasp.example.com/fasp",
         local_id: "our-faspid",
         remote_id: "srv-1",
