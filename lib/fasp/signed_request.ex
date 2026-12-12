@@ -13,7 +13,7 @@ defmodule Fasp.SignedRequest do
   @doc """
   Sends a signed request to `path` under the base URL of the peer.
 
-  `body` is a map encoded as JSON, or `nil` for no body. `path` may carry a query string.
+  `body` is a map encoded as JSON, or `nil` for no body. `path` may carry a query string. `extra_headers` is a list of `{name, value}` pairs that are sent and covered by the signature after `content-digest`.
 
   Returns `{:ok, %{status: status, body: decoded_json_or_nil}}` for a verified response of any status other than 429, or an error:
   - `{:error, {:rate_limited, seconds}}` for 429 (`seconds` from `Retry-After`, or `nil`); the response is not verified
@@ -24,12 +24,14 @@ defmodule Fasp.SignedRequest do
   - `{:error, :invalid_json}` when the body of a verified response is not JSON
   - the transport error otherwise
   """
-  def request(%Fasp.Peer{} = peer, method, path, body) when is_atom(method) and is_binary(path) do
+  def request(%Fasp.Peer{} = peer, method, path, body, extra_headers \\ [])
+      when is_atom(method) and is_binary(path) and is_list(extra_headers) do
     json = encode(body)
     url = String.trim_trailing(peer.base_url, "/") <> path
     content_digest = ContentDigest.build(json)
 
-    {sig_input, sig} = Signature.sign_request(peer.private_key, peer.remote_id, method, url, content_digest)
+    {sig_input, sig} =
+      Signature.sign_request(peer.private_key, peer.remote_id, method, url, content_digest, extra_headers)
 
     headers =
       [
@@ -37,7 +39,8 @@ defmodule Fasp.SignedRequest do
         {"content-digest", content_digest},
         {"signature-input", sig_input},
         {"signature", sig}
-      ] ++ if(body, do: [{"content-type", "application/json"}], else: [])
+      ] ++ if(body, do: [{"content-type", "application/json"}], else: []) ++
+        Enum.map(extra_headers, fn {name, value} -> {String.downcase(name), value} end)
 
     with {:ok, env} <-
            Tesla.request(Fasp.HTTP.client(),

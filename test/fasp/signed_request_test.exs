@@ -77,6 +77,40 @@ defmodule Fasp.SignedRequestTest do
            )
   end
 
+  test "extra headers are sent and signed with the rest, and without them the components are as before", %{peer: peer} do
+    mock_capture(signed_response(200, "{}", Keys.generate()))
+
+    SignedRequest.request(peer, :delete, "/rms/v0/media/1", nil, [{"RMS-Delete-Reason", ~s(deleted "gone")}])
+
+    assert_received {:request, env}
+    assert header(env, "rms-delete-reason") == ~s(deleted "gone")
+    digest = header(env, "content-digest")
+
+    assert [_, created] =
+             Regex.run(
+               ~r/^sig1=\("@method" "@target-uri" "content-digest" "rms-delete-reason"\);created=(\d+);keyid="assigned-server-id"$/,
+               header(env, "signature-input")
+             )
+
+    assert [_, sig_b64] = Regex.run(~r/^sig1=:([A-Za-z0-9+\/=]+):$/, header(env, "signature"))
+
+    expected_base =
+      """
+      "@method": DELETE
+      "@target-uri": https://fasp.example.com/api/rms/v0/media/1
+      "content-digest": #{digest}
+      "rms-delete-reason": deleted "gone"
+      "@signature-params": ("@method" "@target-uri" "content-digest" "rms-delete-reason");created=#{created};keyid="assigned-server-id"\
+      """
+
+    {:ed_pri, :ed25519, pub, _} = peer.private_key
+    assert :public_key.verify(expected_base, :none, Base.decode64!(sig_b64), {:ed_pub, :ed25519, pub})
+
+    SignedRequest.request(peer, :get, "/x", nil, [])
+    assert_received {:request, env}
+    assert header(env, "signature-input") =~ ~r/^sig1=\("@method" "@target-uri" "content-digest"\);/
+  end
+
   test "a GET without body still carries the digest of the empty body, and a query is part of the target URI",
        %{peer: peer} do
     mock_capture(signed_response(200, "{}", Keys.generate()))

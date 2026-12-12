@@ -18,7 +18,7 @@ defmodule Fasp.Client.Registration do
   - `{:ok, peer}`: registered; the stored peer holds the id the FASP assigned to us (`remote_id`) and its public key
   - `{:manual_required, url}`: the FASP wants a manual sign-up first; `url` is the sign-up URL with `return_to_server=<id>` appended, `id` being the `local_id` of the stored `:pending_manual` peer, to resume with `complete/2`
   - `{:error, :closed}` for 404 and 410, `{:error, :unavailable}` for 503
-  - `{:error, {:invalid, errors}}` for 422, `errors` being the list of `%{"detail" => _, "pointer" => _}` of the problem document
+  - `{:error, {:invalid, errors}}` for 422, `errors` being the list of `%{"detail" => _, "pointer" => _}` of the problem document. When the body is not a problem document, `errors` holds at most one `%{"detail" => message}` read from it, else it is `[]`: the `error`, `message`, `detail` or `title` string of a JSON object, or the message of a Rails error page (the `message` div of its development page, the first `strong` of its production `422.html`). rms_fasp answers a base URL it already has with such a page, not a problem document (its own `ProblemDetails` is only used for a failed validation). Limits: no other HTML is read, and the production page of Rails holds no reason, only its generic sentence.
   - `{:error, :invalid_response}` for a 201 without a usable `serverId` and `publicKey`
   - `{:error, {:unexpected_status, status}}` for any other status
   - the error of the host-meta fetch or of the transport
@@ -116,13 +116,43 @@ defmodule Fasp.Client.Registration do
   defp handle(_peer, %Tesla.Env{status: 422} = env) do
     case decode(env.body) do
       %{"errors" => errors} when is_list(errors) -> {:error, {:invalid, errors}}
-      _ -> {:error, {:invalid, []}}
+      decoded -> {:error, {:invalid, refusal_details(decoded, env.body)}}
     end
   end
 
   defp handle(_peer, %Tesla.Env{status: status}), do: {:error, {:unexpected_status, status}}
 
+
+  defp refusal_details(%{} = decoded, _body) do
+    decoded
+    |> Map.take(["error", "message", "detail", "title"])
+    |> Map.values()
+    |> Enum.find(&(is_binary(&1) and &1 != ""))
+    |> detail_list()
+  end
+
+  defp refusal_details(_decoded, body) when is_binary(body) do
+    (html_text(body, ~r/<div class="message">(.*?)<\/div>/s) ||
+       html_text(body, ~r/<strong>(.*?)<\/strong>/s))
+    |> detail_list()
+  end
+
+  defp refusal_details(_decoded, _body), do: []
+
+  defp detail_list(nil), do: []
+  defp detail_list(text), do: [%{"detail" => text}]
+
+  defp html_text(body, regex) do
+    with [_, inner] <- Regex.run(regex, body),
+         text when text != "" <- inner |> String.replace(~r/<[^>]*>/, "") |> String.trim() do
+      text
+    else
+      _ -> nil
+    end
+  end
+
   defp store_pending(%Peer{state: :pending_manual} = peer), do: {:ok, peer}
+
   defp store_pending(peer), do: Adapter.impl().insert_peer(%{peer | state: :pending_manual})
 
   defp return_url(url, return_id) do

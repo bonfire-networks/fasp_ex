@@ -35,10 +35,15 @@ defmodule Fasp.Signature do
     end)
   end
 
-  @doc "Signs a request: returns `{signature_input, signature}` header values."
-  def sign_request(private_key, keyid, method, url, content_digest) do
-    RFC9421.sign(private_key, keyid, request_values(method, url, content_digest),
-      components: @request_components
+  @doc "Signs a request: returns `{signature_input, signature}` header values. `extra_headers` (`{name, value}` pairs) are covered after the usual components, under their lowercase names."
+  def sign_request(private_key, keyid, method, url, content_digest, extra_headers \\ []) do
+    extra = Enum.map(extra_headers, fn {name, value} -> {String.downcase(name), String.trim(value)} end)
+
+    RFC9421.sign(
+      private_key,
+      keyid,
+      Map.merge(request_values(method, url, content_digest), Map.new(extra)),
+      components: @request_components ++ Enum.map(extra, &elem(&1, 0))
     )
   end
 

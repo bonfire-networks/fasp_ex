@@ -167,6 +167,76 @@ defmodule Fasp.Client.RegistrationTest do
       assert [] = TestAdapter.peers()
     end
 
+    # rms_fasp (fasp_base) answers a base URL that is already registered with an uncaught `ActiveRecord::RecordInvalid`, not with its problem document: status 422 and a Rails page (checked 12 December on its development server, `POST /fasp/registration` twice with the same `baseUrl`)
+    test "422 from a Rails debug page gives the exception message" do
+      body = """
+      <!DOCTYPE html>
+      <html lang="en">
+      <head><title>Action Controller: Exception caught</title></head>
+      <body>
+      <header>
+        <h1>
+          ActiveRecord::RecordInvalid
+            in FaspBase::Fasp::RegistrationsController#create
+        </h1>
+      </header>
+      <main role="main" id="container">
+        <div class="exception-message">
+          <div class="message">Validation failed: Base url has already been taken</div>
+        </div>
+      </main>
+      </body>
+      </html>
+      """
+
+      mock_registration(%Tesla.Env{
+        status: 422,
+        body: body,
+        headers: [{"content-type", "text/html; charset=UTF-8"}]
+      })
+
+      assert {:error, {:invalid, [%{"detail" => "Validation failed: Base url has already been taken"}]}} =
+               Registration.register("fasp.example.com")
+
+      assert [] = TestAdapter.peers()
+    end
+
+    # the same refusal in production: Rails' static `public/422.html`, which holds no reason
+    test "422 from Rails' production error page gives the sentence of the page" do
+      body = """
+      <!doctype html>
+      <html lang="en"><head><title>The change you wanted was rejected (422)</title></head>
+      <body class="rails-default-error-page">
+        <main>
+          <article>
+            <p><strong>The change you wanted was rejected.</strong> Maybe you tried to change something you didn't have access to. If you're the application owner check the logs for more information.</p>
+          </article>
+        </main>
+      </body></html>
+      """
+
+      mock_registration(%Tesla.Env{
+        status: 422,
+        body: body,
+        headers: [{"content-type", "text/html"}]
+      })
+
+      assert {:error, {:invalid, [%{"detail" => "The change you wanted was rejected."}]}} =
+               Registration.register("fasp.example.com")
+    end
+
+    test "422 with a JSON body that is not a problem document gives its message" do
+      mock_registration(json(422, %{"error" => "Base url has already been taken"}))
+
+      assert {:error, {:invalid, [%{"detail" => "Base url has already been taken"}]}} =
+               Registration.register("fasp.example.com")
+    end
+
+    test "422 with a body that holds no message gives no errors" do
+      mock_registration(%Tesla.Env{status: 422, body: "", headers: []})
+      assert {:error, {:invalid, []}} = Registration.register("fasp.example.com")
+    end
+
     test "another status is unexpected" do
       mock_registration(%Tesla.Env{status: 500, body: ""})
       assert {:error, {:unexpected_status, 500}} = Registration.register("fasp.example.com")
