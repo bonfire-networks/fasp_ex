@@ -37,14 +37,14 @@ Peers are `%Fasp.Peer{}` structs. A peer is one registration between you and a r
 
 - `role`: our role in that relationship, `:client` (we use a FASP, the peer is the FASP) or `:provider` (we are the FASP, the peer is our client)
 - `base_url`: the base URL of the peer
-- `local_id`: the id we made for the peer. The peer signs its requests to us with it as `keyid`.
+- `local_id`: the id we made for the peer (random from `Fasp.Keys.generate_id/0`, or the id you pass as the `local_id:` option of `Fasp.Client.Registration.register/2`; a provider registration makes its own). The peer signs its requests to us with it as `keyid`.
 - `remote_id`: the id the peer made for us. We sign our requests to it with it as `keyid`.
-- `private_key`: our Ed25519 key for this peer, from `Fasp.Keys.generate/0`: `{:ed_pri, :ed25519, public, private}`
+- `private_key`: our Ed25519 key for this peer: `{:ed_pri, :ed25519, public, private}`. A registration makes it with `Fasp.Keys.generate/0`, unless your adapter implements the optional callback `private_key/0` (it returns this tuple, or `nil` to have one generated), eg. to use one key derived from your own secret in every registration instead of storing one for each peer.
 - `remote_public_key`: the key of the peer, `{:ed_pub, :ed25519, public}`
 - `capabilities`: the enabled capabilities, a list of `%{"id" => id, "version" => version}`
 - `state`: `:pending_manual`, `:registered` or `:revoked`
 
-Your adapter stores and loads these, and serialises the key tuples for storage. An app that has both roles has one row per registration and per role. `get_peer_by_local_id/1` has to find the right row: `local_id` values are random and unique, and the plugs check the `role` of the row they get.
+Your adapter stores and loads these, and serialises the key tuples for storage. An app that has both roles has one row per registration and per role. `get_peer_by_local_id(local_id, role)` has to find the right row: it is given the role of the side asking, so one `local_id` may be used by two rows (one of each role), and the plugs also check the `role` of the row they get.
 
 ## Client only
 
@@ -57,7 +57,8 @@ Your app uses FASPs. Example: a fediverse server that registers with a search FA
 | `base_url(:client)` | Your base URL for the endpoints a FASP calls on you. It is sent as `baseUrl` when you register. |
 | `insert_peer(peer)` | Stores a new peer, returns `{:ok, peer}`. Called on registration (state `:registered`, or `:pending_manual` when a manual sign-up is needed). |
 | `update_peer(peer, attrs)` | Applies `attrs` (a map of `Fasp.Peer` fields, for example `capabilities` or `state`) and returns `{:ok, peer}`. Called after a completed registration, a capability change, and a revocation. |
-| `get_peer_by_local_id(local_id)` | The stored peer or `nil`. You need it to find a `:pending_manual` peer again, and for FASP callbacks. |
+| `get_peer_by_local_id(local_id, role)` | The stored peer of that `role` (`:client` here) or `nil`. You need it to find a `:pending_manual` peer again, and for FASP callbacks. |
+| `private_key()` | Optional. Our key for every registration (`{:ed_pri, :ed25519, public, private}`), or `nil`; without the callback a key is generated for each registration. |
 | `provider_info()` | Stub, not called in this role. A minimal map is enough. |
 | `registration_policy(params, conn)` | Stub, not called in this role. Return `:closed`. |
 | `base_url(:provider)` | Stub, not called in this role. Return a placeholder URL. |
@@ -78,7 +79,7 @@ defmodule MyApp.FaspAdapter do
   @impl true
   def registration_policy(_params, _conn), do: :closed
 
-  # get_peer_by_local_id/1, insert_peer/1 and update_peer/2 read and write your database
+  # get_peer_by_local_id/2, insert_peer/1 and update_peer/2 read and write your database
 end
 ```
 
@@ -98,10 +99,10 @@ end
 
 The other errors are `:unavailable` (503), `:invalid_response`, `{:unexpected_status, status}`, and the errors of the host-meta fetch and the transport.
 
-The manual flow, `{:manual_required, url}`: the FASP wants an administrator to sign up on its own site first. The library stores a `:pending_manual` peer and returns the sign-up `url` with `return_to_server=<local_id>` added to its query. Send the administrator to that URL. When the FASP sends them back, your app has to serve that return page (the library does not mount it; Bonfire serves `GET /fasp/client/registration_completion?return_id=`, see [registration_completion_controller.ex](../../extensions/bonfire_fasp/lib/client/web/registration_completion_controller.ex)). That page loads the pending peer with `get_peer_by_local_id/1` and sends the registration again with the same id and key:
+The manual flow, `{:manual_required, url}`: the FASP wants an administrator to sign up on its own site first. The library stores a `:pending_manual` peer and returns the sign-up `url` with `return_to_server=<local_id>` added to its query. Send the administrator to that URL. When the FASP sends them back, your app has to serve that return page (the library does not mount it; Bonfire serves `GET /fasp/client/registration_completion?return_id=`, see [registration_completion_controller.ex](../../extensions/bonfire_fasp/lib/client/web/registration_completion_controller.ex)). That page loads the pending peer with `get_peer_by_local_id/2` and sends the registration again with the same id and key:
 
 ```elixir
-%Fasp.Peer{state: :pending_manual} = pending = MyApp.FaspAdapter.get_peer_by_local_id(return_id)
+%Fasp.Peer{state: :pending_manual} = pending = MyApp.FaspAdapter.get_peer_by_local_id(return_id, :client)
 
 case Fasp.Client.Registration.complete(pending) do
   {:ok, peer} -> peer
@@ -138,6 +139,10 @@ end
 
 Bonfire does the same in a background job with `max_attempts: 3` ([revoke_worker.ex](../../extensions/bonfire_fasp/lib/client/workers/revoke_worker.ex)).
 
+### The `local_id:` option
+
+`register/2` makes the `local_id` of the new peer (the `faspId` we register with, and the `keyid` the FASP signs its calls to us with) at random. Pass `local_id: id` to register with an id your app already has, eg. the id of a row that represents the server. The id must be unique among the peers of the role `:client`. Registering again with the same `local_id` asks the FASP to take the registration again under that id; whether a FASP accepts that is its own policy (not checked for rms_fasp).
+
 ### The `sign:` option
 
 The registration request is not signed by the library: the FASP does not know your key before it, and its own key arrives in the response. If you want to vouch for the request in another way (Bonfire signs it with the HTTP signature of its ActivityPub instance actor, so that a FASP can check who sent it), pass `sign:` to `register/2` and `complete/2`. The function gets `(:post, url, headers, body)`, where `headers` is the list of `{name, value}` tuples that would be sent and `body` the JSON string, and returns the full list of headers to send, so append to the list it got:
@@ -152,7 +157,7 @@ Fasp.Client.Registration.register("fasp.example.com",
 
 ### Callbacks from a FASP
 
-Some capabilities make the FASP call you, under `base_url(:client)`. Mount those routes behind `Fasp.Plug.VerifySignature, role: :client` and `Fasp.Plug.SignResponse`, with a body reader that keeps the raw body (see "What to mount" below). The plug finds the peer through `get_peer_by_local_id/1`, which has to return a `:registered` peer with `role: :client` for the `keyid` of the request, and puts it in `conn.assigns.fasp_peer`. Otherwise it answers 401 with no body.
+Some capabilities make the FASP call you, under `base_url(:client)`. Mount those routes behind `Fasp.Plug.VerifySignature, role: :client` and `Fasp.Plug.SignResponse`, with a body reader that keeps the raw body (see "What to mount" below). The plug finds the peer through `get_peer_by_local_id(local_id, :client)`, which has to return a `:registered` peer with `role: :client` for the `keyid` of the request, and puts it in `conn.assigns.fasp_peer`. Otherwise it answers 401 with no body.
 
 ```elixir
 pipeline :fasp_client_api do
@@ -181,7 +186,8 @@ Your app is a FASP. Example: a search service that fediverse servers register wi
 | `registration_policy(params, conn)` | `:open` accepts the registration, `{:manual, url}` answers 403 with `manualRegistration` (the client then sends the administrator to `url`), `:closed` answers 404. |
 | `insert_peer(peer)` | Stores the peer made by a registration (`role: :provider`, state `:registered`), returns `{:ok, peer}`. |
 | `update_peer(peer, attrs)` | Applies `attrs`, returns `{:ok, peer}`. The router calls it with `%{capabilities: _}` on activation and `%{state: :revoked}` on `DELETE /registration`. |
-| `get_peer_by_local_id(local_id)` | The stored peer or `nil`. This is the lookup for every authenticated request: `local_id` is the `keyid`. |
+| `get_peer_by_local_id(local_id, role)` | The stored peer of that `role` (`:provider` here) or `nil`. This is the lookup for every authenticated request: `local_id` is the `keyid`. |
+| `private_key()` | Optional. Our key for every registration, or `nil` (a key is generated for each registration). |
 | `base_url(:client)` | Not called in this role. Return a placeholder. |
 
 ```elixir
@@ -245,7 +251,7 @@ Read `peer.capabilities` of the authenticated peer to know what a client turned 
 An app that is a client and a provider implements the full adapter, mounts everything in "Provider only" and calls everything in "Client only". There is nothing else to add:
 
 - `base_url(:client)` and `base_url(:provider)` return two different URLs, with different path prefixes. The plugs rebuild the signed URL from the base URL of their role.
-- `get_peer_by_local_id/1` finds the row among both kinds. The plugs reject a row of the wrong role: a `keyid` of a `role: :client` row is a 401 on a `role: :provider` endpoint and the other way round. The test `test/fasp/both_roles_test.exs` runs two instances that are each client and provider for the other.
+- `get_peer_by_local_id/2` finds the row of the role it is given. The plugs reject a row of the wrong role: a `keyid` of a `role: :client` row is a 401 on a `role: :provider` endpoint and the other way round. The test `test/fasp/both_roles_test.exs` runs two instances that are each client and provider for the other.
 - Revoking one relationship leaves the other working.
 - `registration_policy/2` and `provider_info/0` are real implementations, and the client calls use the same adapter.
 

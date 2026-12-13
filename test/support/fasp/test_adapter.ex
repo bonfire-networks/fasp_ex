@@ -4,7 +4,7 @@ defmodule Fasp.TestAdapter do
   @moduledoc """
   In-memory `Fasp.Adapter` for tests. Start it with `start_supervised!(Fasp.TestAdapter)`.
 
-  It holds the data of several instances. The instance a callback acts for is the one set in the process by `as/2` (`:default` otherwise), so one process can play both sides of a conversation. Peers are kept per instance, keyed by `local_id`.
+  It holds the data of several instances. The instance a callback acts for is the one set in the process by `as/2` (`:default` otherwise), so one process can play both sides of a conversation. Peers are kept per instance, keyed by role and `local_id`.
 
   The base URLs of `:default` are on `fedi.example.com`, those of any other instance `name` on `name.example.com`, with the paths `/fasp/client` and `/fasp/provider`. `put/3` sets the `:provider_info` or `:registration_policy` of an instance.
   """
@@ -33,26 +33,26 @@ defmodule Fasp.TestAdapter do
   def host(instance), do: "#{instance}.example.com"
 
   @doc "Sets `:provider_info` (a map) or `:registration_policy` (the return value of the callback, or a function of the params and the conn returning it) for an instance."
-  def put(instance, key, value) when key in [:provider_info, :registration_policy] do
+  def put(instance, key, value) when key in [:provider_info, :registration_policy, :private_key] do
     Agent.update(__MODULE__, &put_in(&1.settings[{instance, key}], value))
   end
 
   @doc "All peers stored for an instance."
   def peers(instance \\ :default) do
     Agent.get(__MODULE__, fn state ->
-      for {{^instance, _id}, peer} <- state.peers, do: peer
+      for {{^instance, _role, _id}, peer} <- state.peers, do: peer
     end)
   end
 
   @impl true
-  def get_peer_by_local_id(local_id) do
-    key = {instance(), local_id}
+  def get_peer_by_local_id(local_id, role) do
+    key = {instance(), role, local_id}
     Agent.get(__MODULE__, &Map.get(&1.peers, key))
   end
 
   @impl true
   def insert_peer(%Fasp.Peer{} = peer) do
-    key = {instance(), peer.local_id}
+    key = {instance(), peer.role, peer.local_id}
     Agent.update(__MODULE__, &put_in(&1.peers[key], peer))
     {:ok, peer}
   end
@@ -60,7 +60,7 @@ defmodule Fasp.TestAdapter do
   @impl true
   def update_peer(%Fasp.Peer{} = peer, attrs) do
     updated = struct!(peer, attrs)
-    key = {instance(), updated.local_id}
+    key = {instance(), updated.role, updated.local_id}
     Agent.update(__MODULE__, &put_in(&1.peers[key], updated))
     {:ok, updated}
   end
@@ -68,6 +68,9 @@ defmodule Fasp.TestAdapter do
   @impl true
   def base_url(role) when role in [:client, :provider],
     do: "https://#{host(instance())}/fasp/#{role}"
+
+  @impl true
+  def private_key, do: setting(:private_key, nil)
 
   @impl true
   def provider_info, do: setting(:provider_info, %{"name" => "Test", "privacyPolicy" => [], "capabilities" => []})

@@ -23,7 +23,7 @@ defmodule Fasp.Client.Registration do
   - `{:error, {:unexpected_status, status}}` for any other status
   - the error of the host-meta fetch or of the transport
 
-  Option: `:sign`, see the module doc.
+  Options: `:sign`, see the module doc; `:local_id`, the id to register with (the `faspId` sent, and the `local_id` of the stored peer) instead of a generated one. Limits: it is used as given, the FASP may refuse an id it already holds; to register again with the same id, an adapter must replace the stored peer in `insert_peer/1`. Without it a random id is generated, so every call is a new peer.
   """
   def register(host, opts \\ []) do
     with {:ok, %{base_url: base_url}} <- HostMeta.fetch(host) do
@@ -31,8 +31,8 @@ defmodule Fasp.Client.Registration do
         %Peer{
           role: :client,
           base_url: base_url,
-          local_id: Keys.generate_id(),
-          private_key: Keys.generate()
+          local_id: opts[:local_id] || Keys.generate_id(),
+          private_key: Adapter.private_key()
         },
         opts
       )

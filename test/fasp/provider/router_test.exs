@@ -109,6 +109,17 @@ defmodule Fasp.Provider.RouterTest do
       assert match?({:ed_pub, :ed25519, _}, peer.remote_public_key)
     end
 
+    test "the adapter's private_key/0 is the key we answer with and the provider peer holds" do
+      {:ed_pri, :ed25519, public, _} = ours = Keys.generate()
+      TestAdapter.put(@provider, :private_key, ours)
+
+      env = raw(:post, "/fasp/provider/registration", registration_body())
+
+      assert env.status == 201
+      assert Jason.decode!(env.body)["publicKey"] == Keys.encode_public_key({:ed_pub, :ed25519, public})
+      assert [%Peer{private_key: ^ours}] = provider_peers()
+    end
+
     test "a registered peer from the client of 2.4 stores the key we answered with" do
       assert {:ok, client_peer} = Registration.register("provider.example.com")
 

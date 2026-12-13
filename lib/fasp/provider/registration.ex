@@ -32,7 +32,7 @@ defmodule Fasp.Provider.Registration do
   end
 
   defp store(adapter, base_url, fasp_id, public_key) do
-    private_key = Keys.generate()
+    private_key = Fasp.Adapter.private_key()
 
     {:ok, peer} =
       adapter.insert_peer(%Peer{

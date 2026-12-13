@@ -67,6 +67,51 @@ defmodule Fasp.Client.RegistrationTest do
       assert [^peer] = TestAdapter.peers()
     end
 
+    test "the local_id option is the faspId sent and the local id of the stored peer", %{
+      fasp_public_key: fasp_public_key
+    } do
+      mock_registration(json(201, %{"serverId" => "srv-1", "publicKey" => fasp_public_key}))
+
+      assert {:ok, %Peer{local_id: "chosen-id"}} =
+               Registration.register("fasp.example.com", local_id: "chosen-id")
+
+      assert_received {:registration_request, env}
+      assert Jason.decode!(env.body)["faspId"] == "chosen-id"
+      assert [%Peer{local_id: "chosen-id"}] = TestAdapter.peers()
+    end
+
+    test "the adapter's private_key/0 is our key, sent as publicKey and kept on the peer", %{
+      fasp_public_key: fasp_public_key
+    } do
+      {:ed_pri, :ed25519, public, _} = ours = Keys.generate()
+      TestAdapter.put(:default, :private_key, ours)
+      mock_registration(json(201, %{"serverId" => "srv-1", "publicKey" => fasp_public_key}))
+
+      assert {:ok, %Peer{private_key: ^ours}} = Registration.register("fasp.example.com")
+
+      assert_received {:registration_request, env}
+      assert Jason.decode!(env.body)["publicKey"] == Keys.encode_public_key({:ed_pub, :ed25519, public})
+    end
+
+    test "an adapter whose private_key/0 gives nil gets a generated key", %{
+      fasp_public_key: fasp_public_key
+    } do
+      TestAdapter.put(:default, :private_key, nil)
+      mock_registration(json(201, %{"serverId" => "srv-1", "publicKey" => fasp_public_key}))
+
+      assert {:ok, %Peer{private_key: {:ed_pri, :ed25519, _, _}}} =
+               Registration.register("fasp.example.com")
+    end
+
+    test "without the local_id option an id is generated", %{fasp_public_key: fasp_public_key} do
+      mock_registration(json(201, %{"serverId" => "srv-1", "publicKey" => fasp_public_key}))
+
+      assert {:ok, %Peer{local_id: local_id}} = Registration.register("fasp.example.com")
+      assert is_binary(local_id) and local_id != ""
+      assert_received {:registration_request, env}
+      assert Jason.decode!(env.body)["faspId"] == local_id
+    end
+
     test "the registration request is not signed, the FASP does not know our key yet" do
       mock_registration(json(404, %{}))
       Registration.register("fasp.example.com")

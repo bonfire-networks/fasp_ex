@@ -4,7 +4,7 @@ defmodule Fasp.Plug.VerifySignature do
   @moduledoc """
   Authenticates an inbound FASP request. Both roles: `role: :provider` is used by `Fasp.Provider.Router`, `role: :client` is for the callbacks a FASP makes under the client base URL.
 
-  Checks, in this order: `content-digest` matches the raw body; the signature covers `@method`, `@target-uri` and `content-digest`; the `keyid` is the `local_id` of a `:registered` peer (`Fasp.Adapter.get_peer_by_local_id/1`) whose `role` is the `role:` option; the signature verifies with the `remote_public_key` of that peer; `created` is within 300 seconds of now.
+  Checks, in this order: `content-digest` matches the raw body; the signature covers `@method`, `@target-uri` and `content-digest`; the `keyid` is the `local_id` of a `:registered` peer (`Fasp.Adapter.get_peer_by_local_id/2`, given the `role:` option) whose `role` is the `role:` option; the signature verifies with the `remote_public_key` of that peer; `created` is within 300 seconds of now.
 
   On success the peer is in `conn.assigns.fasp_peer`. Otherwise the plug answers 401 with no body and halts.
 
@@ -46,7 +46,7 @@ defmodule Fasp.Plug.VerifySignature do
          [sig_input] <- get_req_header(conn, "signature-input"),
          [sig] <- get_req_header(conn, "signature"),
          %{"keyId" => keyid} = signature_map when is_binary(keyid) <- RFC9421.parse(sig_input, sig),
-         %Fasp.Peer{role: ^role, state: :registered} = peer <- Adapter.impl().get_peer_by_local_id(keyid),
+         %Fasp.Peer{role: ^role, state: :registered} = peer <- Adapter.impl().get_peer_by_local_id(keyid, role),
          :ok <-
            Signature.verify(
              signature_map,

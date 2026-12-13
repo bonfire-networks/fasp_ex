@@ -39,6 +39,41 @@ defmodule Fasp.Plug.VerifySignatureTest do
     conn
   end
 
+  describe "the role is passed to the adapter" do
+    test "one id registered on both sides is told apart by the role of the route", %{
+      peer: provider_peer,
+      peer_key: provider_key
+    } do
+      {:ed_pri, :ed25519, client_pub, _} = client_key = Keys.generate()
+
+      client_peer = %{
+        provider_peer
+        | role: :client,
+          remote_public_key: {:ed_pub, :ed25519, client_pub}
+      }
+
+      {:ok, _} = TestAdapter.insert_peer(client_peer)
+
+      assert Fasp.TestSignedRequest.conn(:post, @url, @body, provider_key, "srv-1")
+             |> run(role: :provider)
+             |> Map.get(:assigns)
+             |> Map.get(:fasp_peer) == provider_peer
+
+      assert Fasp.TestSignedRequest.conn(:post, @url, @body, client_key, "srv-1")
+             |> run(role: :client)
+             |> Map.get(:assigns)
+             |> Map.get(:fasp_peer) == client_peer
+
+      Fasp.TestSignedRequest.conn(:post, @url, @body, provider_key, "srv-1")
+      |> run(role: :client)
+      |> assert_unauthorized()
+
+      Fasp.TestSignedRequest.conn(:post, @url, @body, client_key, "srv-1")
+      |> run(role: :provider)
+      |> assert_unauthorized()
+    end
+  end
+
   describe "a valid request" do
     test "assigns the peer found by keyid", %{peer: peer, peer_key: key} do
       conn = Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run()
@@ -155,10 +190,19 @@ defmodule Fasp.Plug.VerifySignatureTest do
       end
     end
 
-    test "for a peer of the other role", %{peer: peer, peer_key: key} do
-      {:ok, _} = TestAdapter.update_peer(peer, %{role: :client})
-      Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run() |> assert_unauthorized()
-      assert Fasp.TestSignedRequest.conn(:post, @url, @body, key, "srv-1") |> run(role: :client) |> Map.get(:assigns) |> Map.get(:fasp_peer)
+    test "for a peer of the other role", %{peer: peer} do
+      {:ed_pri, :ed25519, other_pub, _} = other_key = Keys.generate()
+
+      {:ok, _} =
+        TestAdapter.insert_peer(%{
+          peer
+          | role: :client,
+            local_id: "cli-1",
+            remote_public_key: {:ed_pub, :ed25519, other_pub}
+        })
+
+      Fasp.TestSignedRequest.conn(:post, @url, @body, other_key, "cli-1") |> run() |> assert_unauthorized()
+      assert Fasp.TestSignedRequest.conn(:post, @url, @body, other_key, "cli-1") |> run(role: :client) |> Map.get(:assigns) |> Map.get(:fasp_peer)
     end
 
     test "when signed by another key" do

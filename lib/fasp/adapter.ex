@@ -13,14 +13,32 @@ defmodule Fasp.Adapter do
 
   @type role :: :client | :provider
 
-  @doc "The peer whose `local_id` is the given id (the `keyid` of an inbound request), or `nil`."
-  @callback get_peer_by_local_id(local_id :: String.t()) :: Fasp.Peer.t() | nil
+  @doc "The peer of that `role` whose `local_id` is the given id (the `keyid` of an inbound request), or `nil`. The role is part of the key: one id can be registered on both sides (a server that is our FASP and also our client), and each is its own peer."
+  @callback get_peer_by_local_id(local_id :: String.t(), role()) :: Fasp.Peer.t() | nil
 
   @doc "Stores a new peer."
   @callback insert_peer(Fasp.Peer.t()) :: {:ok, Fasp.Peer.t()}
 
   @doc "Updates a stored peer with the given `Fasp.Peer` fields (capabilities, state, ids, keys)."
   @callback update_peer(Fasp.Peer.t(), attrs :: map()) :: {:ok, Fasp.Peer.t()}
+
+  @doc "Optional. Our own Ed25519 key, as `Fasp.Keys.generate/0` makes it (`{:ed_pri, :ed25519, public, private}`), or `nil` to have one generated. Both registrations use it in place of `Fasp.Keys.generate/0`, so an app that derives its key from something it already holds sends that key's public half as `publicKey`; the signing plugs and requests read the key off the stored peer, not from here. Without this callback a key is generated for each registration."
+  @callback private_key() :: tuple() | nil
+
+  @optional_callbacks private_key: 0
+
+  @doc false
+  def private_key do
+    impl = impl()
+
+    with {:module, _} <- Code.ensure_loaded(impl),
+         true <- function_exported?(impl, :private_key, 0),
+         key when not is_nil(key) <- impl.private_key() do
+      key
+    else
+      _ -> Fasp.Keys.generate()
+    end
+  end
 
   @doc "Our base URL for the given role: `:client` for the endpoints a FASP calls on us (and the `baseUrl` we send when registering), `:provider` for the endpoints of our own FASP API (and the `baseUrl` of `host-meta.json`)."
   @callback base_url(role()) :: String.t()
