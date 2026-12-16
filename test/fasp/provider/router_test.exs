@@ -139,7 +139,7 @@ defmodule Fasp.Provider.RouterTest do
       assert provider_peers() == []
 
       assert {:manual_required, url} = Registration.register("provider.example.com")
-      assert url =~ "https://provider.example.com/sign_up?return_to_server="
+      assert url =~ "https://provider.example.com/sign_up?return_id="
     end
 
     test "closed: 404, stores nothing, even for an invalid body" do

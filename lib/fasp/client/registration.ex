@@ -16,7 +16,7 @@ defmodule Fasp.Client.Registration do
   Registers with the FASP at `host` (a bare host, or a URL with a scheme, as for `Fasp.Client.HostMeta.fetch/1`): reads its host-meta, makes a keypair and an id for it, and sends `POST /registration`.
 
   - `{:ok, peer}`: registered; the stored peer holds the id the FASP assigned to us (`remote_id`) and its public key
-  - `{:manual_required, url}`: the FASP wants a manual sign-up first; `url` is the sign-up URL with `return_to_server=<id>` appended, `id` being the `local_id` of the stored `:pending_manual` peer, to resume with `complete/2`
+  - `{:manual_required, url}`: the FASP wants a manual sign-up first; `url` is the sign-up URL with `return_id=<id>` appended, `id` being the `local_id` of the stored `:pending_manual` peer, to resume with `complete/2`. The FASP sends the admin back to `<our base URL>/registration/completion?return_id=<id>`, which the app serves. Limits: the parameter and the path follow the FASP registration revamp proposal (spec PR #66), not the merged v0.1 spec, which has no return parameter; a FASP built on an older fasp_base reads `return_to_server` and returns to `/registration_completion`, so it does not send the admin back
   - `{:error, :closed}` for 404 and 410, `{:error, :unavailable}` for 503
   - `{:error, {:invalid, errors}}` for 422, `errors` being the list of `%{"detail" => _, "pointer" => _}` of the problem document. When the body is not a problem document, `errors` holds at most one `%{"detail" => message}` read from it, else it is `[]`: the `error`, `message`, `detail` or `title` string of a JSON object, or the message of a Rails error page (the `message` div of its development page, the first `strong` of its production `422.html`). rms_fasp answers a base URL it already has with such a page, not a problem document (its own `ProblemDetails` is only used for a failed validation). Limits: no other HTML is read, and the production page of Rails holds no reason, only its generic sentence.
   - `{:error, :invalid_response}` for a 201 without a usable `serverId` and `publicKey`
@@ -158,7 +158,7 @@ defmodule Fasp.Client.Registration do
   defp return_url(url, return_id) do
     url
     |> URI.parse()
-    |> URI.append_query(URI.encode_query(%{"return_to_server" => return_id}))
+    |> URI.append_query(URI.encode_query(%{"return_id" => return_id}))
     |> URI.to_string()
   end
 

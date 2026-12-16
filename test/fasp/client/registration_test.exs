@@ -155,13 +155,13 @@ defmodule Fasp.Client.RegistrationTest do
       assert [] = TestAdapter.peers()
     end
 
-    test "403 gives the manual registration URL with return_to_server, existing query kept, and stores a pending peer" do
+    test "403 gives the manual registration URL with return_id, existing query kept, and stores a pending peer" do
       mock_registration(json(403, %{"manualRegistration" => "https://fasp.example.com/sign-up?plan=free"}))
 
       assert {:manual_required, url} = Registration.register("fasp.example.com")
 
       assert %URI{host: "fasp.example.com", path: "/sign-up", query: query} = URI.parse(url)
-      assert %{"plan" => "free", "return_to_server" => return_id} = URI.decode_query(query)
+      assert %{"plan" => "free", "return_id" => return_id} = URI.decode_query(query)
 
       assert [%Peer{} = pending] = TestAdapter.peers()
       assert pending.local_id == return_id
@@ -344,7 +344,7 @@ defmodule Fasp.Client.RegistrationTest do
       [pending] = TestAdapter.peers()
 
       assert {:manual_required, url} = Registration.complete(pending)
-      assert %{"return_to_server" => id} = url |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+      assert %{"return_id" => id} = url |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
       assert id == pending.local_id
       assert [^pending] = TestAdapter.peers()
     end

@@ -99,7 +99,7 @@ end
 
 The other errors are `:unavailable` (503), `:invalid_response`, `{:unexpected_status, status}`, and the errors of the host-meta fetch and the transport.
 
-The manual flow, `{:manual_required, url}`: the FASP wants an administrator to sign up on its own site first. The library stores a `:pending_manual` peer and returns the sign-up `url` with `return_to_server=<local_id>` added to its query. Send the administrator to that URL. When the FASP sends them back, your app has to serve that return page (the library does not mount it; Bonfire serves `GET /fasp/client/registration_completion?return_id=`, see [registration_completion_controller.ex](../../extensions/bonfire_fasp/lib/client/web/registration_completion_controller.ex)). That page loads the pending peer with `get_peer_by_local_id/2` and sends the registration again with the same id and key:
+The manual flow, `{:manual_required, url}`: the FASP wants an administrator to sign up on its own site first. The library stores a `:pending_manual` peer and returns the sign-up `url` with `return_id=<local_id>` added to its query. Send the administrator to that URL. When the FASP sends them back, to `<your base URL>/registration/completion?return_id=<local_id>`, your app has to serve that return page (the library does not mount it; Bonfire serves `GET /fasp/client/registration/completion?return_id=`, see [registration_completion_controller.ex](../../extensions/bonfire_fasp/lib/client/web/registration_completion_controller.ex)). That page loads the pending peer with `get_peer_by_local_id/2` and sends the registration again with the same id and key:
 
 ```elixir
 %Fasp.Peer{state: :pending_manual} = pending = MyApp.FaspAdapter.get_peer_by_local_id(return_id, :client)
