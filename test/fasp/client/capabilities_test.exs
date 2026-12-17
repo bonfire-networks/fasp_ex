@@ -128,6 +128,53 @@ defmodule Fasp.Client.CapabilitiesTest do
     assert [%Peer{capabilities: [@callback_cap]}] = TestAdapter.peers()
   end
 
+  describe "details/2" do
+    defmodule DetailsCapability do
+      @behaviour Fasp.Capability
+
+      @impl true
+      def details(%Peer{remote_id: "fails"}), do: {:error, {:unexpected_status, 500}}
+      def details(%Peer{} = peer), do: {:ok, [content_types: ["image/png"], peer_remote_id: [peer.remote_id]]}
+    end
+
+    setup do
+      old = Application.fetch_env(:fasp_ex, :capabilities)
+
+      Application.put_env(:fasp_ex, :capabilities, %{
+        "detailed" => DetailsCapability,
+        "absent" => Fasp.NoSuchCapabilityModule
+      })
+
+      on_exit(fn ->
+        case old do
+          {:ok, value} -> Application.put_env(:fasp_ex, :capabilities, value)
+          :error -> Application.delete_env(:fasp_ex, :capabilities)
+        end
+      end)
+    end
+
+    test "an id with a module gives that module's details, with the peer as given", %{peer: peer} do
+      assert {:ok, [content_types: ["image/png"], peer_remote_id: ["srv-1"]]} = Capabilities.details(peer, "detailed")
+    end
+
+    test "an id with no module is an unknown capability", %{peer: peer} do
+      assert {:error, :unknown_capability} = Capabilities.details(peer, "callback")
+    end
+
+    test "an id whose module is not loaded is an unknown capability", %{peer: peer} do
+      assert {:error, :unknown_capability} = Capabilities.details(peer, "absent")
+    end
+
+    test "no configured map is an unknown capability", %{peer: peer} do
+      Application.delete_env(:fasp_ex, :capabilities)
+      assert {:error, :unknown_capability} = Capabilities.details(peer, "detailed")
+    end
+
+    test "the module's error is returned as it is", %{peer: peer} do
+      assert {:error, {:unexpected_status, 500}} = Capabilities.details(%{peer | remote_id: "fails"}, "detailed")
+    end
+  end
+
   test "deactivate with 404 keeps the capability", %{peer: peer, fasp_key: fasp_key} do
     {:ok, peer} = TestAdapter.update_peer(peer, %{capabilities: [@callback_cap]})
     Tesla.Mock.mock(fn _ -> signed_response(404, "", fasp_key) end)

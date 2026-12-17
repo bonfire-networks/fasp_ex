@@ -125,6 +125,16 @@ Read what the FASP offers, then turn capabilities on and off:
 
 `activate/3` and `deactivate/3` store the change through `update_peer/2` only after the FASP answered 204. A 404 gives `{:error, :unknown_capability}`, any other status `{:error, {:unexpected_status, status}}`; nothing is stored on an error.
 
+Show what a capability offers before turning it on. A library that implements a capability provides a module with the `Fasp.Capability` behaviour, which you map to the capability's id in the config (`fasp_ex_media` provides `Fasp.Media.Capability` for `rms`):
+
+```elixir
+config :fasp_ex, capabilities: %{"rms" => Fasp.Media.Capability}
+
+{:ok, [content_types: ["image/png"], representations: ["image"]]} = Fasp.Client.Capabilities.details(peer, "rms")
+```
+
+`details/2` makes a signed request to the FASP on each call, so cache the answer. A capability with no module, or one whose library is not a dependency, gives `{:error, :unknown_capability}`; a provider that refuses until the capability is on gives its error as it is.
+
 Revoke a registration. `revoke/1` sends `DELETE /registration` once and persists nothing. The spec asks for retries (3 attempts); your app does the retrying, then stores the result with `persist_revocation/1`, so an unreachable FASP cannot keep a registration alive on your side:
 
 ```elixir

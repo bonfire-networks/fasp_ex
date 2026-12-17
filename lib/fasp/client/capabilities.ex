@@ -35,6 +35,23 @@ defmodule Fasp.Client.Capabilities do
     end
   end
 
+  @doc """
+  The details of the capability `id` at `peer`, from the module mapped to that id in `config :fasp_ex, capabilities: %{id => module}` (a `Fasp.Capability`): `{:ok, [{key, [string]}]}`, or the module's error as it is.
+
+  Returns `{:error, :unknown_capability}` when no module is mapped to the id, or the module is not loaded (eg. its library is not a dependency). This makes the request of the capability when a module exists, each time it is called: cache the answer in the app. It does not read `peer.capabilities`, so it works before the capability is turned on, unless the provider refuses. Capabilities with no module (eg. `callback`) never have details.
+  """
+  def details(%Peer{} = peer, id) do
+    capabilities = Application.get_env(:fasp_ex, :capabilities, %{})
+
+    with module when is_atom(module) and not is_nil(module) <- Map.get(capabilities, id),
+         true <- Code.ensure_loaded?(module),
+         true <- function_exported?(module, :details, 1) do
+      module.details(peer)
+    else
+      _ -> {:error, :unknown_capability}
+    end
+  end
+
   defp send_activation(peer, method, id, version) do
     path = "/capabilities/#{segment(id)}/#{segment(major(version))}/activation"
 
